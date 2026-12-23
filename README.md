@@ -53,6 +53,9 @@ or any formal penetration test.
 > `AMANAH_SECRET_KEY`. `seed.py` is for local demos only; set up a real
 > mosque with `create_mosque.py`.
 
+**Setting it up on a new computer? Follow [SETUP.md](SETUP.md).** The sections
+below are the short version.
+
 ## Running the backend
 
 ```bash
@@ -73,12 +76,14 @@ pytest -q               # 211 tests (pip install -r requirements-dev.txt first)
 ```bash
 cd mobile
 npm install
-cp .env.example .env    # point EXPO_PUBLIC_API_URL at your machine's LAN IP
-npx expo start
+cp .env.example .env    # set EXPO_PUBLIC_API_URL=http://localhost:8000
+npx expo start --web    # opens the app in your browser
 ```
 
-The phone and the laptop must be on the same network. `localhost` will not
-work from a physical device, which is why the env var exists.
+On a real phone, use the installed Android build ([PUSH_SETUP.md](PUSH_SETUP.md)),
+not Expo Go, which does not include the voice feature. A build that uses your
+own laptop as the server needs its LAN address, because `localhost` on a phone
+means the phone itself.
 
 ## The three things worth demoing
 

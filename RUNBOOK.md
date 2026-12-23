@@ -1,5 +1,8 @@
 # RUNBOOK
 
+> **Old guide, kept as history.** Use [SETUP.md](SETUP.md) instead. The test
+> counts, folder paths and Expo Go steps below are out of date.
+
 Everything you need, with no questions back to me. Work top to bottom. Each
 part says what you should see, so you can tell success from failure yourself.
 
