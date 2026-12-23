@@ -37,6 +37,7 @@ import argparse
 import base64
 import hashlib
 import os
+import queue
 import sys
 import threading
 import time
@@ -68,32 +69,54 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+_outbox: "queue.Queue[tuple[dict, bool]]" = queue.Queue()
+_sender: threading.Thread | None = None
+
+
 def report(kind: str, *, detail: str = "", pulses: int | None = None, photo: bool = False) -> None:
-    """Build an event (with a photo if asked) and deliver it, off the main thread.
+    """Hand an event to the sender, which photographs and delivers it.
 
     The camera takes about a second. Doing that on the sensing loop would make
-    the box deaf while it photographs, so every report runs in its own thread.
+    the box deaf while it photographs, so one sender thread does it. One, so
+    events reach the server in the order they happened: a door that opens and
+    closes quickly must never arrive as "closed, then open".
     """
+    global _sender
+    event = {
+        "event_type": "telemetry",
+        "kind": kind,
+        "detail": detail,
+        "pulses": pulses,
+        "occurred_at": now_iso(),  # when it happened, not when it was sent
+    }
+    _outbox.put((event, photo))
+    if _sender is None or not _sender.is_alive():
+        _sender = threading.Thread(target=_send_forever, daemon=True)
+        _sender.start()
 
-    def work() -> None:
-        event = {
-            "event_type": "telemetry",
-            "kind": kind,
-            "detail": detail,
-            "pulses": pulses,
-            "occurred_at": now_iso(),
-        }
-        if photo:
-            data = bc.capture_photo()
-            if data:
-                event["photo_b64"] = base64.b64encode(data).decode()
-                event["photo_sha256"] = hashlib.sha256(data).hexdigest()
-        with _send_lock:  # the queue file must not be written by two threads
-            delivered = bc.deliver(event)
-        what = f"{kind}{' with photo' if 'photo_b64' in event else ''}"
-        print(f"  sent {what}" if delivered else f"  queued {what} (will send when the server is reachable)")
 
-    threading.Thread(target=work, daemon=True).start()
+def _send_forever() -> None:
+    while True:
+        event, photo = _outbox.get()
+        try:
+            _send(event, photo)
+        except Exception as exc:  # one bad event must not stop the rest
+            print(f"  could not send {event['kind']}: {exc}")
+        finally:
+            _outbox.task_done()
+
+
+def _send(event: dict, photo: bool) -> None:
+    kind = event["kind"]
+    if photo:
+        data = bc.capture_photo()
+        if data:
+            event["photo_b64"] = base64.b64encode(data).decode()
+            event["photo_sha256"] = hashlib.sha256(data).hexdigest()
+    with _send_lock:  # the queue file must not be written by two threads
+        delivered = bc.deliver(event)
+    what = f"{kind}{' with photo' if 'photo_b64' in event else ''}"
+    print(f"  sent {what}" if delivered else f"  queued {what} (will send when the server is reachable)")
 
 
 # ----------------------------------------------------------------- the pins
@@ -239,7 +262,7 @@ def run(pins, once: bool = False) -> None:
             quiet_until = t + VIB_COOLDOWN_S
 
         if once and pins.finished():
-            time.sleep(1.5)  # let the sender threads finish
+            _outbox.join()  # let the sender finish
             return
         time.sleep(1 / POLL_HZ)
 

@@ -299,7 +299,18 @@ def flush_queue() -> int:
     """Send anything saved while offline. Returns how many are still waiting."""
     if not QUEUE_FILE.exists():
         return 0
-    pending = [json.loads(l) for l in QUEUE_FILE.read_text().splitlines() if l.strip()]
+    pending = []
+    for line in QUEUE_FILE.read_text(errors="replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            pending.append(json.loads(line))
+        except ValueError:
+            # A line cut short by a power cut. One bad line must never stop
+            # every later event, so keep it aside for a person to look at.
+            with QUEUE_FILE.with_suffix(".damaged").open("a") as fh:
+                fh.write(line + "\n")
+            print("  a damaged queue line was set aside")
     kept = []
     for i, event in enumerate(pending):
         outcome = post_event(event)
